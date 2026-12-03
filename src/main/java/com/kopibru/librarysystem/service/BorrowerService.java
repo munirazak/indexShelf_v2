@@ -7,6 +7,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
+
 @Service
 public class BorrowerService {
 
@@ -24,5 +26,12 @@ public class BorrowerService {
         Borrower registered = userManagementClient.register(request);
         log.info("Borrower registered id={} libraryId={}", registered.getId(), registered.getLibraryId());
         return registered;
+    }
+
+    public List<Borrower> getAllBorrowers() {
+        log.info("Fetching all borrowers via UserManagement");
+        List<Borrower> borrowers = userManagementClient.getAllBorrowers();
+        log.info("Received {} borrowers from UserManagement", borrowers.size());
+        return borrowers;
     }
 }

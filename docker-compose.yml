@@ -38,6 +38,8 @@ services:
       USERMANAGEMENT_BASE_URL: http://host.docker.internal:8082
       # Must match BookManagement INTERNAL_API_KEY
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-indexShelf-to-bookmanagement-internal-key-change-me}
+      # Must match UserManagement INTERNAL_API_KEY (defaults separately from BookManagement)
+      USERMANAGEMENT_INTERNAL_API_KEY: ${USERMANAGEMENT_INTERNAL_API_KEY:-indexShelf-to-usermanagement-internal-key-change-me}
 
 volumes:
   indexShelf_pg_data:

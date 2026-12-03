@@ -10,6 +10,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
@@ -48,5 +50,17 @@ class BorrowerServiceTest {
 
         assertThatThrownBy(() -> borrowerService.register(request))
                 .isInstanceOf(DuplicateBorrowerException.class);
+    }
+
+    @Test
+    void getAllBorrowers_delegatesToUserManagement() {
+        List<Borrower> borrowers = List.of(new Borrower("LIB-001", "Alice", "alice@example.com"));
+        when(userManagementClient.getAllBorrowers()).thenReturn(borrowers);
+
+        List<Borrower> result = borrowerService.getAllBorrowers();
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getLibraryId()).isEqualTo("LIB-001");
+        verify(userManagementClient).getAllBorrowers();
     }
 }

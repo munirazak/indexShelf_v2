@@ -14,6 +14,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.http.HttpStatus.CONFLICT;
@@ -140,6 +142,34 @@ class UserManagementClientTest {
         assertThatThrownBy(() -> client.login(new LoginRequest("alice", "password123")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("UserManagement error");
+        server.verify();
+    }
+
+    @Test
+    void getAllBorrowers_returnsList() {
+        server.expect(requestTo("http://localhost:8082/api/borrowers"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        [{"id":1,"libraryId":"LIB-001","name":"Alice","email":"alice@example.com","role":"BORROWER"}]
+                        """, MediaType.APPLICATION_JSON));
+
+        List<Borrower> result = client.getAllBorrowers();
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getLibraryId()).isEqualTo("LIB-001");
+        server.verify();
+    }
+
+    @Test
+    void getAllBorrowers_throwsIllegalStateOnUnauthorized() {
+        server.expect(requestTo("http://localhost:8082/api/borrowers"))
+                .andRespond(withStatus(UNAUTHORIZED).body("""
+                        {"error":"Missing or invalid internal API key"}
+                        """).contentType(MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.getAllBorrowers())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("INTERNAL_API_KEY");
         server.verify();
     }
 

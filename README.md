@@ -2,7 +2,7 @@
 
 Spring Boot library API for borrower registration, login, and book circulation (search, borrow, return), with JWT-based authentication.
 
-**Borrowers and credentials** live in the sibling service **UserManagement** (`http://localhost:8082`). IndexShelf can **register** a borrower and **login** by calling UserManagement over REST. IndexShelf does **not** list borrowers — only UserManagement serves `GET /api/borrowers`.
+**Borrowers and credentials** live in the sibling service **UserManagement** (`http://localhost:8082`). IndexShelf **registers**, **logs in**, and **lists** borrowers by calling UserManagement over REST (with an internal API key). `GET /api/borrowers` on IndexShelf requires `SUPER_ADMIN`; UserManagement itself is not a public client entry point.
 
 Book **registration / catalog / borrow-return persistence** lives in **BookManagement** (`http://localhost:8081`). IndexShelf calls BookManagement over REST for book data.
 
@@ -60,7 +60,7 @@ Assumptions for requirements **not explicitly stated** in the task brief are lis
 | Login                    | IndexShelf `POST /api/auth/login` proxies to UserManagement. JWT subject is `libraryId`; claim `role` carries `SUPER_ADMIN` / `ADMIN` / `LIBRARIAN` / `BORROWER`. Both services share `JWT_SECRET`. |
 | Password storage         | UserManagement hashes passwords with BCrypt; never returned in API responses.                                                                                                              |
 | Borrow / return identity | Taken from the JWT (`Authorization: Bearer …`), not from the request body — prevents acting as another borrower.                                                                           |
-| Public endpoints         | `POST /api/auth/login`, `POST /api/borrowers` are unauthenticated. `GET /api/books`, `POST /api/books`, and `POST /api/books/from-file` require JWT with role `SUPER_ADMIN` (IndexShelf validates, then forwards to BookManagement with internal API key). Borrow/return require any valid JWT. |
+| Public endpoints         | `POST /api/auth/login`, `POST /api/borrowers` are unauthenticated. `GET /api/borrowers`, `GET /api/books`, `POST /api/books`, and `POST /api/books/from-file` require JWT with role `SUPER_ADMIN` (IndexShelf validates, then forwards to UserManagement / BookManagement with internal API keys). Borrow/return require any valid JWT. |
 | Multiple tokens          | Stateless JWTs: logging in again issues a new token; existing unexpired tokens remain valid until `app.jwt.expiration-ms`.                                                                 |
 
 
@@ -73,7 +73,7 @@ Assumptions for requirements **not explicitly stated** in the task brief are lis
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Duplicate borrower        | Registering an existing `libraryId` or `username` is rejected (`409`) by UserManagement.                                                              |
 | Registration payload      | Client sends `libraryId`, `name`, `email`, `username`, and `password` (min 8 chars). Optional `role`: `ADMIN` \| `LIBRARIAN` \| `BORROWER` (default `BORROWER`). `SUPER_ADMIN` is created only by UserManagement one-time bootstrap. IndexShelf and UserManagement both accept `POST /api/borrowers`. |
-| List borrowers            | Only UserManagement (`GET http://localhost:8082/api/borrowers`, JWT required).                                                                        |
+| List borrowers            | IndexShelf only for clients (`GET /api/borrowers`, `SUPER_ADMIN` JWT). Forwards to UserManagement with internal API key; direct public UserManagement access without the key is rejected (`401`). |
 | Duplicate book copy id    | Registering an existing `book_copy.id` is rejected (`409`).                                                                                           |
 | Book registration payload | Client sends `id`, `isbn`, `title`, and `author` in one request; the system creates/reuses `book_detail` and creates a new `book_copy`.               |
 | Default copy status       | New copies are `AVAILABLE` (created by BookManagement).                                                                                               |
@@ -178,6 +178,7 @@ On GCP (Cloud Run), configure env vars such as:
 - `JWT_SECRET` — same value as UserManagement
 - `BOOKMANAGEMENT_BASE_URL` — Cloud Run URL of BookManagement (e.g. `https://book-management-....run.app`)
 - `INTERNAL_API_KEY` — shared secret with BookManagement (`X-Internal-Api-Key`); required for IndexShelf → BookManagement calls
+- `USERMANAGEMENT_INTERNAL_API_KEY` — shared secret with UserManagement (`X-Internal-Api-Key`); required for IndexShelf → UserManagement calls (falls back to `INTERNAL_API_KEY` if unset)
 - `USERMANAGEMENT_BASE_URL` — Cloud Run URL of UserManagement (e.g. `https://user-management-....run.app`)
 
 IndexShelf has **no database** / Cloud SQL. Do **not** bake `prod` into the JAR; override with env vars at deploy time.
@@ -278,7 +279,7 @@ Invalid credentials → `401 Unauthorized`.
 
 `POST /api/borrowers` (public)
 
-Proxies registration to UserManagement, which creates the borrower and hashed credentials in one transaction. You can also register directly on UserManagement (`POST http://localhost:8082/api/borrowers`).
+Proxies registration to UserManagement, which creates the borrower and hashed credentials in one transaction. UserManagement `/api/**` requires the internal API key; prefer this IndexShelf endpoint for clients.
 
 ```bash
 curl -X POST http://localhost:8080/api/borrowers \
@@ -311,11 +312,13 @@ curl -X POST http://localhost:8080/api/borrowers \
 
 ### List borrowers
 
-Not available on IndexShelf. Use UserManagement:
+`GET /api/borrowers` (**SUPER_ADMIN JWT required**)
+
+IndexShelf validates `SUPER_ADMIN`, then forwards to UserManagement with the internal API key.
 
 ```bash
-curl http://localhost:8082/api/borrowers \
-  -H "Authorization: Bearer <token>"
+curl http://localhost:8080/api/borrowers \
+  -H "Authorization: Bearer <super-admin-token>"
 ```
 
 ---
@@ -444,11 +447,10 @@ curl -X POST http://localhost:8080/api/books/return \
 
 ## Typical flow
 
-1. Register a borrower → `POST http://localhost:8080/api/borrowers` (or `POST http://localhost:8082/api/borrowers`)
-2. Login → `POST http://localhost:8080/api/auth/login` (or UserManagement `8082`; save the `token`; SUPER_ADMIN for catalog admin)
-3. List / register books (SUPER_ADMIN) → `GET|POST http://localhost:8080/api/books`
-4. List borrowers (UserManagement only) → `GET http://localhost:8082/api/borrowers` (with Bearer token)
-4. Register books (SUPER_ADMIN) → IndexShelf `POST http://localhost:8080/api/books` (forwards to BookManagement with internal API key)
+1. Register a borrower → `POST http://localhost:8080/api/borrowers`
+2. Login → `POST http://localhost:8080/api/auth/login` (save the `token`; SUPER_ADMIN for admin ops)
+3. List borrowers (SUPER_ADMIN) → `GET http://localhost:8080/api/borrowers`
+4. List / register books (SUPER_ADMIN) → `GET|POST http://localhost:8080/api/books`
 5. List available books → `GET http://localhost:8080/api/books?status=available`
 6. Borrow → `POST http://localhost:8080/api/books/borrow` (with Bearer token)
 7. Return → `POST http://localhost:8080/api/books/return` (with Bearer token)
