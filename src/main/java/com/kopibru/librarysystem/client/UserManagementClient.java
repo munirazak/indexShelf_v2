@@ -9,9 +9,12 @@ import com.kopibru.librarysystem.exception.UnauthorizedException;
 import com.kopibru.librarysystem.model.Borrower;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+
+import java.util.List;
 
 @Component
 public class UserManagementClient {
@@ -33,6 +36,17 @@ public class UserManagementClient {
                     throw mapRegisterError(response.getStatusCode().value(), readBody(response));
                 })
                 .body(Borrower.class);
+    }
+
+    public List<Borrower> getAllBorrowers() {
+        return restClient.get()
+                .uri("/api/borrowers")
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (req, response) -> {
+                    throw mapListError(response.getStatusCode().value(), readBody(response));
+                })
+                .body(new ParameterizedTypeReference<List<Borrower>>() {
+                });
     }
 
     public LoginResponse login(LoginRequest request) {
@@ -83,6 +97,17 @@ public class UserManagementClient {
         String message = extractErrorMessage(body);
         return switch (status) {
             case 404 -> new ResourceNotFoundException(message);
+            case 401 -> new IllegalStateException(
+                    "UserManagement rejected internal API key. Check INTERNAL_API_KEY on both services.");
+            default -> new IllegalStateException("UserManagement error (" + status + "): " + message);
+        };
+    }
+
+    private RuntimeException mapListError(int status, String body) {
+        String message = extractErrorMessage(body);
+        return switch (status) {
+            case 401 -> new IllegalStateException(
+                    "UserManagement rejected internal API key. Check INTERNAL_API_KEY on both services.");
             default -> new IllegalStateException("UserManagement error (" + status + "): " + message);
         };
     }
