@@ -8,7 +8,7 @@ Book **registration / catalog / borrow-return persistence** lives in **BookManag
 
 **Maven coordinates:** `com.kopibru:indexShelf`  
 **Base package:** `com.kopibru.librarysystem`  
-**Port:** `8080`
+**Port:** `8083`
 
 ## Prerequisites
 
@@ -151,23 +151,23 @@ docker compose up --build
 This starts:
 
 - PostgreSQL on host port `5435` (container still uses `5432`)
-- Library API on port `8080` (`prod` profile)
+- Library API on port `8083` (`prod` profile)
 
 Stop with `docker compose down` (add `-v` to also remove the DB volume).
 
-Base URL: `http://localhost:8080`
+Base URL: `http://localhost:8083`
 
 ### Port and profile (local vs GCP)
 
 | Setting | Local default | Production / GCP |
 |---------|---------------|------------------|
-| Port | `8080` (`PORT` unset) | Set env `PORT` (Cloud Run sets this, often `8080`) |
+| Port | `8083` (`PORT` unset) | Set env `PORT` (Cloud Run sets this, often `8080`) |
 | Profile | `dev` | Set env `SPRING_PROFILES_ACTIVE=prod` |
 
 `application.properties` uses:
 
 ```properties
-server.port=${PORT:8080}
+server.port=${PORT:8083}
 spring.profiles.active=${SPRING_PROFILES_ACTIVE:dev}
 ```
 
@@ -241,7 +241,7 @@ IndexShelf does not own a database. Start UserManagement and BookManagement firs
 `POST /api/auth/login` (public)
 
 ```bash
-curl -X POST http://localhost:8080/api/auth/login \
+curl -X POST http://localhost:8083/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{
     "username": "alice",
@@ -282,7 +282,7 @@ Invalid credentials → `401 Unauthorized`.
 Proxies registration to UserManagement, which creates the borrower and hashed credentials in one transaction. UserManagement `/api/**` requires the internal API key; prefer this IndexShelf endpoint for clients.
 
 ```bash
-curl -X POST http://localhost:8080/api/borrowers \
+curl -X POST http://localhost:8083/api/borrowers \
   -H "Content-Type: application/json" \
   -d '{
     "libraryId": "LIB-001",
@@ -317,7 +317,7 @@ curl -X POST http://localhost:8080/api/borrowers \
 IndexShelf validates `SUPER_ADMIN`, then forwards to UserManagement with the internal API key.
 
 ```bash
-curl http://localhost:8080/api/borrowers \
+curl http://localhost:8083/api/borrowers \
   -H "Authorization: Bearer <super-admin-token>"
 ```
 
@@ -330,11 +330,11 @@ curl http://localhost:8080/api/borrowers \
 Book **catalog ownership** is in **BookManagement** (`http://localhost:8081`), but those APIs are **internal only**.
 Callers must send header `X-Internal-Api-Key` (env `INTERNAL_API_KEY`, shared with IndexShelf). IndexShelf adds this header automatically.
 
-Public/borrower-facing book APIs are on **IndexShelf** (`http://localhost:8080`):
+Public/borrower-facing book APIs are on **IndexShelf** (`http://localhost:8083`):
 
-- `GET|POST http://localhost:8080/api/books` — list/register (SUPER_ADMIN JWT)
-- `POST http://localhost:8080/api/books/from-file` — import from `.txt`/`.dat` (SUPER_ADMIN JWT)
-- `POST http://localhost:8080/api/books/borrow|return` — borrow/return (any JWT)
+- `GET|POST http://localhost:8083/api/books` — list/register (SUPER_ADMIN JWT)
+- `POST http://localhost:8083/api/books/from-file` — import from `.txt`/`.dat` (SUPER_ADMIN JWT)
+- `POST http://localhost:8083/api/books/borrow|return` — borrow/return (any JWT)
 
 Do not call BookManagement `/api/**` from clients without the internal key (including `/from-file`).
 
@@ -346,11 +346,11 @@ IndexShelf validates `SUPER_ADMIN`, then forwards to BookManagement. `libraryId`
 
 ```bash
 # All books (default)
-curl http://localhost:8080/api/books \
+curl http://localhost:8083/api/books \
   -H "Authorization: Bearer <super-admin-token>"
 
 # Available only
-curl "http://localhost:8080/api/books?status=available" \
+curl "http://localhost:8083/api/books?status=available" \
   -H "Authorization: Bearer <super-admin-token>"
 ```
 
@@ -361,7 +361,7 @@ curl "http://localhost:8080/api/books?status=available" \
 IndexShelf validates `SUPER_ADMIN`, then forwards to BookManagement `POST /api/books`.
 
 ```bash
-curl -X POST http://localhost:8080/api/books \
+curl -X POST http://localhost:8083/api/books \
   -H "Authorization: Bearer <super-admin-token>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -379,7 +379,7 @@ curl -X POST http://localhost:8080/api/books \
 IndexShelf validates `SUPER_ADMIN`, then forwards the multipart file to BookManagement (with `X-Internal-Api-Key`). Direct calls to `http://localhost:8081/api/books/from-file` without that key return `401`.
 
 ```bash
-curl -X POST http://localhost:8080/api/books/from-file \
+curl -X POST http://localhost:8083/api/books/from-file \
   -H "Authorization: Bearer <super-admin-token>" \
   -F "file=@sample-books.txt"
 ```
@@ -391,7 +391,7 @@ curl -X POST http://localhost:8080/api/books/from-file \
 Uses the authenticated borrower’s `libraryId` from the token. Book must be `AVAILABLE`. Uses a DB row lock so only one borrower can take the same book id at a time.
 
 ```bash
-curl -X POST http://localhost:8080/api/books/borrow \
+curl -X POST http://localhost:8083/api/books/borrow \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -421,7 +421,7 @@ curl -X POST http://localhost:8080/api/books/borrow \
 Book must be borrowed by the authenticated `libraryId`. Sets status to `AVAILABLE` and clears `libraryId`.
 
 ```bash
-curl -X POST http://localhost:8080/api/books/return \
+curl -X POST http://localhost:8083/api/books/return \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -447,13 +447,13 @@ curl -X POST http://localhost:8080/api/books/return \
 
 ## Typical flow
 
-1. Register a borrower → `POST http://localhost:8080/api/borrowers`
-2. Login → `POST http://localhost:8080/api/auth/login` (save the `token`; SUPER_ADMIN for admin ops)
-3. List borrowers (SUPER_ADMIN) → `GET http://localhost:8080/api/borrowers`
-4. List / register books (SUPER_ADMIN) → `GET|POST http://localhost:8080/api/books`
-5. List available books → `GET http://localhost:8080/api/books?status=available`
-6. Borrow → `POST http://localhost:8080/api/books/borrow` (with Bearer token)
-7. Return → `POST http://localhost:8080/api/books/return` (with Bearer token)
+1. Register a borrower → `POST http://localhost:8083/api/borrowers`
+2. Login → `POST http://localhost:8083/api/auth/login` (save the `token`; SUPER_ADMIN for admin ops)
+3. List borrowers (SUPER_ADMIN) → `GET http://localhost:8083/api/borrowers`
+4. List / register books (SUPER_ADMIN) → `GET|POST http://localhost:8083/api/books`
+5. List available books → `GET http://localhost:8083/api/books?status=available`
+6. Borrow → `POST http://localhost:8083/api/books/borrow` (with Bearer token)
+7. Return → `POST http://localhost:8083/api/books/return` (with Bearer token)
 
 ---
 
